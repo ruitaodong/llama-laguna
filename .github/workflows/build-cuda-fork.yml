@@ -7,7 +7,7 @@ on:
         description: 'CUDA architectures: 75 = Turing, 120 = Blackwell (RTX 50xx / RTX PRO 6000)'
         default: "75;120"
   push:
-    branches: [laguna]
+    branches: [laguna, laguna-v07]
     paths-ignore:
       - "docs/**"
       - "**.md"
@@ -16,13 +16,14 @@ permissions:
   contents: read
   packages: write
 
-# A new push cancels the build still running for the previous one
+# A new push cancels the build still running for the same branch
 concurrency:
   group: build-cuda-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   IMAGE_NAME: llama.cpp-laguna
+  CUDA_VERSION: "13.4.1" # same toolkit as upstream's cuda13 images
 
 jobs:
   build:
@@ -40,12 +41,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve image name and source commit
+      - name: Resolve image name, branch tag and source commit
         id: vars
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
+          # Docker tags allow only [A-Za-z0-9_.-], so replace anything else in the branch name
+          branch="$(echo "${GITHUB_REF_NAME}" | tr -c 'A-Za-z0-9_.\n-' '-')"
           echo "image=ghcr.io/${owner}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -57,7 +62,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push server-cuda image
+      - name: Build and push server-cuda13 image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -66,13 +71,16 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: |
-            CUDA_VERSION=12.8.1
+            CUDA_VERSION=${{ env.CUDA_VERSION }}
             CUDA_DOCKER_ARCH=${{ inputs.cuda_arch || '75;120' }}
+            APP_VERSION=${{ steps.vars.outputs.version }}
+            APP_REVISION=${{ steps.vars.outputs.sha }}
           tags: |
-            ${{ steps.vars.outputs.image }}:server-cuda
-            ${{ steps.vars.outputs.image }}:server-cuda-${{ steps.vars.outputs.sha }}
+            ${{ steps.vars.outputs.image }}:server-cuda13-${{ steps.vars.outputs.branch }}
+            ${{ steps.vars.outputs.image }}:server-cuda13-${{ steps.vars.outputs.branch }}-${{ steps.vars.outputs.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.vars.outputs.sha }}
-          cache-from: type=registry,ref=${{ steps.vars.outputs.image }}:buildcache
-          cache-to: type=registry,ref=${{ steps.vars.outputs.image }}:buildcache,mode=max
+            org.opencontainers.image.version=${{ steps.vars.outputs.version }}
+          cache-from: type=registry,ref=${{ steps.vars.outputs.image }}:buildcache-cuda13-${{ steps.vars.outputs.branch }}
+          cache-to: type=registry,ref=${{ steps.vars.outputs.image }}:buildcache-cuda13-${{ steps.vars.outputs.branch }},mode=max
