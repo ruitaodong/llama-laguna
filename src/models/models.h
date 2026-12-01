@@ -1455,6 +1455,12 @@ struct llama_model_dflash : public llama_model_base {
     void load_arch_hparams(llama_model_loader & ml) override;
     void load_arch_tensors(llama_model_loader & ml) override;
 
+    // Laguna drafters (dflash.decoder_arch = "laguna", poolside) follow the target
+    // architecture's decoder contract: per-feature aux norm before fc, normed
+    // context K/V and a softplus attention output gate
+    bool decoder_laguna = false;
+    ggml_tensor * aux_norm = nullptr; // [n_embd, n_aux]
+
     template <bool is_enc>
     struct graph : public llm_graph_context {
         graph(const llama_model & model, const llm_graph_params & params);

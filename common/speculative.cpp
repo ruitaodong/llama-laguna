@@ -1055,6 +1055,11 @@ struct common_speculative_impl_draft_dflash : public common_speculative_impl {
             if (llama_model_meta_val_str(model_dft, "dflash.attention.causal", buf, sizeof(buf)) >= 0) {
                 causal_attn = std::strcmp(buf, "true") == 0;
             }
+            // Laguna drafters (poolside) are trained with a causal noise block
+            if (llama_model_meta_val_str(model_dft, "dflash.decoder_arch", buf, sizeof(buf)) >= 0 &&
+                    std::strcmp(buf, "laguna") == 0) {
+                causal_attn = true;
+            }
         }
 
         selector_top_k = llama_model_dflash_selector_top_k(model_dft);
